@@ -517,6 +517,10 @@ function Feedbacks({ feedbacks, setFeedbacks, schools, defaultSchool }: {
   const [status, setStatus] = useState<FeedbackStatus|"All">("All");
   const [category, setCategory] = useState<FeedbackCategory|"All">("All");
   const [q, setQ] = useState("");
+  /** The feed keeps every school's entry, so it is paged like the record lists. */
+  const [page, setPage] = useState(0);
+  /** Rows per page. `Infinity` is the "All" choice: every matching entry. */
+  const [pageSize, setPageSize] = useState<number>(DEFAULT_PAGE_SIZE);
   const [showForm, setShowForm] = useState(false);
   const [openReply, setOpenReply] = useState<string|null>(null);
   const [replyText, setReplyText] = useState("");
@@ -545,6 +549,12 @@ function Feedbacks({ feedbacks, setFeedbacks, schools, defaultSchool }: {
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)),
   [feedbacks, byId, tab, status, category, q]);
+
+  useEffect(() => setPage(0), [tab, status, category, q, pageSize]);
+  const rowsPerPage = Number.isFinite(pageSize) ? pageSize : Math.max(1, filtered.length);
+  const pageCount = Math.max(1, Math.ceil(filtered.length / rowsPerPage));
+  const safePage = Math.min(page, pageCount - 1);
+  const visiblePage = filtered.slice(safePage * rowsPerPage, safePage * rowsPerPage + rowsPerPage);
 
   const newCount = feedbacks.filter(f => f.status === "New").length;
   const openCount = feedbacks.filter(f => f.status !== "Resolved").length;
@@ -697,6 +707,20 @@ function Feedbacks({ feedbacks, setFeedbacks, schools, defaultSchool }: {
         </select>
         <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search feedback…"
           className="text-xs px-3 py-1.5 rounded-sm outline-none w-44 md:ml-auto" style={{ ...inp, fontFamily:"'Outfit',sans-serif" }} />
+        <label className="flex items-center gap-1.5 text-xs" style={{ color:t.sub }}>
+          Show
+          <select
+            aria-label="Feedback per page"
+            value={pageSize === Infinity ? "All" : pageSize}
+            onChange={e => setPageSize(e.target.value === "All" ? Infinity : Number(e.target.value))}
+            className="text-xs px-2 py-1.5 rounded-sm outline-none cursor-pointer"
+            style={{ ...inp, cursor:"pointer" }}
+          >
+            {PAGE_SIZE_OPTIONS.map(n => <option key={n} value={n}>{n}</option>)}
+            <option value="All">All</option>
+          </select>
+          entries
+        </label>
       </div>
 
       <div className="flex flex-col gap-3">
@@ -715,7 +739,7 @@ function Feedbacks({ feedbacks, setFeedbacks, schools, defaultSchool }: {
             )}
           </div>
         )}
-        {filtered.map(f => {
+        {visiblePage.map(f => {
           const school = byId.get(f.schoolId);
           const isOpen = openReply === f.id;
           const canSend = !!replyText.trim();
