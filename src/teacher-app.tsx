@@ -1350,10 +1350,10 @@ function DataEntry({
       // The computed value (even an empty one) replaces the old status, so a
       // cleared weight or an out-of-range age cannot leave a stale "Normal".
       if ((measuresChanged || key === "dateOfBirth" || key === "dateOfWeighing" || key === "sex" || key === "ageYears") && !manualStatus.current.bmi) {
-        next.bmiStatus = classifyBMI(next.bmi || calcBMI(weight, height), next.ageYears, next.sex);
+        next.bmiStatus = classifyBMI(next.bmi || calcBMI(weight, height), next.ageYears, next.sex, next.ageMonths);
       }
       if ((key === "height" || key === "dateOfBirth" || key === "dateOfWeighing" || key === "sex" || key === "ageYears") && !manualStatus.current.hfa) {
-        next.hfaStatus = classifyHFA(height, next.ageYears, next.sex);
+        next.hfaStatus = classifyHFA(height, next.ageYears, next.sex, next.ageMonths);
       }
       next.nutritionalStatus = next.bmiStatus;
       if (key !== "classificationOfBeneficiary") {
@@ -1432,8 +1432,8 @@ function DataEntry({
   const autoHint = (() => {
     if (!form.weight || !form.height) return null;
     if (!form.sex) return "Auto status needs the learner's sex — the WHO 2007 tables differ for boys and girls.";
-    if (!form.dateOfBirth) return "Auto status needs the date of birth — the WHO 2007 tables start at age 5.";
-    if (ageYears < 5 || ageYears > 19) return `Age ${ageYears} is outside the WHO 2007 tables (ages 5–19), so set BMI and HFA status by hand.`;
+    if (!form.dateOfBirth) return "Auto status needs the date of birth — the growth tables read the age in years and months.";
+    if (ageYears > 19) return `Age ${ageYears} is above the WHO 2007 tables (ages 5–19), so set BMI and HFA status by hand.`;
     return null;
   })();
 

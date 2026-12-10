@@ -1310,13 +1310,13 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
       // cleared weight can never leave a confident "Normal" behind.
       const bmiInputsChanged = measuresChanged || key === "dateOfBirth" || key === "dateOfWeighing" || key === "sex" || key === "ageYears";
       if (bmiInputsChanged && !manualStatus.current.bmi) {
-        next.bmiStatus = classifyBMI(next.bmi || calcBMI(weight, height), ageY, sex);
+        next.bmiStatus = classifyBMI(next.bmi || calcBMI(weight, height), ageY, sex, next.ageMonths);
       }
 
       // Auto-classify HFA only when height / age / sex change — NOT when editing BMI status
       const hfaInputsChanged = key === "height" || key === "dateOfBirth" || key === "dateOfWeighing" || key === "sex" || key === "ageYears";
       if (hfaInputsChanged && !manualStatus.current.hfa) {
-        next.hfaStatus = classifyHFA(height, ageY, sex);
+        next.hfaStatus = classifyHFA(height, ageY, sex, next.ageMonths);
       }
 
       // Keep nutritionalStatus in sync with BMI status (an auto field, not a separate one)
@@ -1399,8 +1399,8 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
   const autoHint = (() => {
     if (!form.weight || !form.height) return null;
     if (!form.sex) return "Auto status needs the learner's sex — the WHO 2007 tables differ for boys and girls.";
-    if (!form.dateOfBirth) return "Auto status needs the date of birth — the WHO 2007 tables start at age 5.";
-    if (ageYrs < 5 || ageYrs > 19) return `Age ${ageYrs} is outside the WHO 2007 tables (ages 5–19), so set BMI and HFA status by hand.`;
+    if (!form.dateOfBirth) return "Auto status needs the date of birth — the growth tables read the age in years and months.";
+    if (ageYrs > 19) return `Age ${ageYrs} is above the WHO 2007 tables (ages 5–19), so set BMI and HFA status by hand.`;
     return null;
   })();
 
