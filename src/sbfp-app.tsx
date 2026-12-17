@@ -1,4 +1,4 @@
-import { useState, useMemo, createContext, useContext, useEffect, useRef, Fragment, type CSSProperties, type ReactNode } from "react";
+import { useState, useMemo, createContext, useContext, useEffect, useRef, Fragment, type CSSProperties } from "react";
 // Type-only: erased at build time, so ExcelJS stays out of the initial bundle.
 import type { SummaryMatrixRow } from "@/lib/sbfp-domain";
 // What the schools sent up through the School Portal (`/`).
@@ -2702,7 +2702,7 @@ export default function App() {
     const found = schools.find(s => s.id === savedSchoolId);
     if (found) setSelectedSchool(found);
     else setView("district");
-  }, [schoolRestored, savedSchoolId, schools, teacherData.hydrated]);
+  }, [schoolRestored, savedSchoolId, schools, teacherData.hydrated, setView]);
   // Remember the school this console has open, so the next reload returns to it.
   useEffect(() => {
     if (!schoolRestored) return;
