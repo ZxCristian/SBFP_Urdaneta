@@ -2055,7 +2055,7 @@ function StudentRecords({ students, setStudents, school, setView, onEdit, active
               {sortable(COL.milkConsent)}
               {sortable(COL.fourPs)}
               {sortable(COL.sbfpPrevious)}
-              <th rowSpan={2} className="px-1 py-2 text-[8px] tracking-wide uppercase" style={{ ...th, borderRight: "none" }}>Period</th>
+              <th rowSpan={2} className="px-1 py-2 text-[8px] tracking-wide uppercase text-center" style={{ ...th, borderRight: "none" }}>Period</th>
             </tr>
             <tr>
               <StatusTh label="BMI-A" value={bmiPick} options={BMI_STATUSES} onChange={setBmiPick} style={th} color={t.sub} activeColor={t.accent} />
@@ -2110,7 +2110,7 @@ function StudentRecords({ students, setStudents, school, setView, onEdit, active
                   {td(s.parentConsentMilk || "")}
                   {td(s.fourPs || "")}
                   {td(s.sbfpPreviousYears || "")}
-                  <td className="px-1.5 py-2" style={{ whiteSpace: "normal" }}>
+                  <td className="px-1.5 py-2 text-center" style={{ whiteSpace: "normal" }}>
                     {s.period ? <Pill label={s.period} color={t.period[s.period]} /> : null}
                   </td>
                 </tr>
