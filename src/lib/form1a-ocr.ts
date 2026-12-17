@@ -356,9 +356,10 @@ function isWeight(value: number): boolean {
 /**
  * Pick weight and height from the number cells after the weighing date.
  *
- * The columns are Age, Weight, Height, BMI. The age can be "0/69", a month
- * count ("67") or a y/m label ("5y10"). The BMI cell is optional and is not
- * kept because the app works it out again.
+ * The columns are Age, Weight, Height, BMI. The Age column is only skipped,
+ * never saved: the saved age is worked out from the birth date and the date
+ * of weighing. The BMI cell is optional and is not kept because the app works
+ * it out again.
  */
 function chooseMeasurements(values: number[]): { weight: string; height: string } {
   let best: { wi: number; hi: number; score: number; height: number } | null = null;
@@ -841,7 +842,11 @@ export function rowDerived(row: Form1ARow): RowDerived {
   const weight = row.weight.trim();
   const height = row.height.trim();
   const bmi = calcBMI(weight, height);
-  const age = computeAge(row.dateOfBirth, row.dateOfWeighing);
+  // Age comes from the birth date and the date of weighing, not the printed Age cell.
+  const age =
+    row.dateOfBirth && row.dateOfWeighing
+      ? computeAge(row.dateOfBirth, row.dateOfWeighing)
+      : { years: "", months: "" };
   const measured = classifyFromMeasurements({
     sex: row.sex,
     ageYears: age.years,

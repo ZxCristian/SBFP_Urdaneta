@@ -1235,6 +1235,12 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
     setPreviousSy(null);
     if (editingStudent) {
       const loaded = { ...editingStudent };
+      // The age belongs to the birth date and the weighing date, not a stale copy.
+      if (loaded.dateOfBirth && loaded.dateOfWeighing) {
+        const age = computeAge(loaded.dateOfBirth, loaded.dateOfWeighing);
+        loaded.ageYears = age.years;
+        loaded.ageMonths = age.months;
+      }
       // Only a male learner is locked to "No"; a female learner aged 10 or
       // below keeps whatever is stored until her age is edited again.
       if (mustNotBePregnant(loaded.sex)) loaded.pregnant = "No";
