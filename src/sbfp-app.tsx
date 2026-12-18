@@ -44,6 +44,7 @@ import { ViewStudentDialog } from "@/components/view-student-dialog";
 import { Form2Sheet } from "@/components/form2-sheet";
 import { ImportLearnersDialog } from "@/components/import-learners-dialog";
 import { ImportFormImageDialog } from "@/components/import-form-image-dialog";
+import type { SbfpImportSummary } from "@/lib/sbfp-import";
 import { manualTotal, useForm2Extras } from "@/lib/use-form2-extras";
 import {
   BMI_STATUSES,
@@ -60,7 +61,6 @@ import {
   calcBMI,
   classifyBeneficiary,
   classifyBMI,
-  classifyFromMeasurements,
   classifyHFA,
   computeAge,
   defaultsToNotPregnant,
@@ -357,51 +357,57 @@ function Sidebar({ view, setView, selectedSchool, setSelectedSchool, themeMode, 
   );
 }
 
-/** Export every school's BMI and HFA summary as one Excel workbook. */
-function ExportAllSchoolsSummaryButton({ period, selectedSchool, t }: {
+/** Export the elementary or high school BMI and HFA summary as separate workbooks. */
+function ExportSchoolsSummaryButtons({ period, selectedSchool, t }: {
   period: Period; selectedSchool?: string; t: TC;
 }) {
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<SchoolType | null>(null);
   const [error, setError] = useState("");
-  const run = async () => {
+  const run = async (schoolType: SchoolType) => {
     if (busy) return;
-    setBusy(true);
+    setBusy(schoolType);
     setError("");
     try {
-      const payload = await fetchNutsSchoolSummaries({ data: { period } });
-      const { exportAllSchoolsSummaryToExcel } = await import("@/lib/sbfp-export");
-      await exportAllSchoolsSummaryToExcel({
+      const payload = await fetchNutsSchoolSummaries({ data: { period, schoolType } });
+      const { exportSchoolsSummaryToExcel } = await import("@/lib/sbfp-export");
+      await exportSchoolsSummaryToExcel({
         period: payload.period,
         sy: payload.sy,
         schools: payload.schools,
+        schoolType,
         selectedSchool,
       });
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The all-schools summary could not be exported.");
+      setError(err instanceof Error ? err.message : "The summary could not be exported.");
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
   };
   return (
     <div className="flex flex-col items-end gap-1">
-      <button
-        type="button"
-        onClick={() => void run()}
-        disabled={busy}
-        title="Export every school's BMI and HFA summary (Excel)"
-        className="px-3 py-1.5 text-xs font-semibold rounded-sm border transition-colors"
-        style={{
-          background: busy ? t.surface2 : t.surface,
-          color: busy ? t.faint : t.accent,
-          borderColor: busy ? t.border : t.accent + "60",
-          cursor: busy ? "wait" : "pointer",
-          whiteSpace: "nowrap",
-        }}
-      >
-        {busy ? "Building workbook…" : "↓ Export all schools summary"}
-      </button>
+      <div className="flex items-center gap-1.5 flex-wrap justify-end">
+        {(["Elementary", "High School"] as const).map((level) => (
+          <button
+            key={level}
+            type="button"
+            onClick={() => void run(level)}
+            disabled={busy !== null}
+            title={`Export ${level === "High School" ? "high school" : "elementary"} schools' BMI and HFA summary (Excel)`}
+            className="px-3 py-1.5 text-xs font-semibold rounded-sm border transition-colors"
+            style={{
+              background: busy !== null ? t.surface2 : t.surface,
+              color: busy !== null ? t.faint : t.accent,
+              borderColor: busy !== null ? t.border : t.accent + "60",
+              cursor: busy !== null ? "wait" : "pointer",
+              whiteSpace: "nowrap",
+            }}
+          >
+            {busy === level ? "Building…" : `↓ ${level === "High School" ? "High School" : "Elementary"} summary`}
+          </button>
+        ))}
+      </div>
       {error && (
-        <p role="alert" className="text-[10px] text-right" style={{ color: t.danger, maxWidth: 280 }}>
+        <p role="alert" className="text-[10px] text-right" style={{ color: t.danger, maxWidth: 300 }}>
           {error}
         </p>
       )}
@@ -468,14 +474,14 @@ function DistrictDashboard({ summary, schools, feedbacks, activeSy, onOpenFeedba
             ))}
           </div>
           <div className="flex items-center gap-1.5 flex-wrap justify-end">
-            <span className="text-[9px] tracking-widest uppercase" style={{ color: t.dim }}>All schools summary</span>
+            <span className="text-[9px] tracking-widest uppercase" style={{ color: t.dim }}>Summary export</span>
             {PERIODS.map(p => (
               <button key={p} onClick={() => setExportPeriod(p)} className="px-2.5 py-1 text-[11px] rounded-sm cursor-pointer border transition-colors"
                 style={exportPeriod===p ? { background:t.period[p]+"20", color:t.period[p], borderColor:t.period[p]+"40" } : { background:t.surface, color:t.dim, borderColor:t.border }}>
                 {p}
               </button>
             ))}
-            <ExportAllSchoolsSummaryButton period={exportPeriod} t={t} />
+            <ExportSchoolsSummaryButtons period={exportPeriod} t={t} />
           </div>
         </div>
       </div>
@@ -1277,9 +1283,9 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
   const [importOpen, setImportOpen] = useState(false);
   /** The Form 1A picture import (read on this device, then checked). */
   const [imageImportOpen, setImageImportOpen] = useState(false);
-  const [importNotice, setImportNotice] = useState<{
-    count: number; period: Period; invalid: number; duplicates: number; fileName: string;
-  } | null>(null);
+  const [importNotice, setImportNotice] = useState<(SbfpImportSummary & {
+    count: number; period: Period;
+  }) | null>(null);
   /** The Division Office answered the previous-years question itself. */
   const previousTouched = useRef(false);
   /** The current "Yes" was set by the archive lookup, not by a person. */
@@ -1502,7 +1508,7 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
   const completeImport = async (
     rows: Student[],
     importedPeriod: Period,
-    summary: { invalid: number; duplicates: number; fileName: string },
+    summary: SbfpImportSummary,
   ) => {
     const result = await saveLearnerRecords({
       data: { schoolId: school.id, records: rows },
@@ -1574,32 +1580,46 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
         </div>
       </div>
 
-      {importNotice && (
-        <div
-          role="status"
-          className="flex items-start gap-3 text-xs"
-          style={{
-            color: t.sub, background: t.accentBg, border: `1px solid ${t.accent}45`,
-            borderLeft: `3px solid ${t.accent}`, borderRadius: 5, padding: "10px 12px", lineHeight: 1.55,
-          }}
-        >
-          <span aria-hidden="true" style={{ color: t.accent, fontWeight: 700 }}>✓</span>
-          <div className="min-w-0 flex-1">
-            <strong style={{ color: t.text }}>
-              Imported {importNotice.count} {importNotice.period} learner record{importNotice.count === 1 ? "" : "s"}
-            </strong>{" "}from {importNotice.fileName}. They are in Student Records now.
-            {(importNotice.invalid > 0 || importNotice.duplicates > 0) && (
-              <div style={{ color: t.dim, marginTop: 2 }}>
-                {importNotice.invalid > 0 ? `${importNotice.invalid} invalid row${importNotice.invalid === 1 ? " was" : "s were"} skipped.` : ""}
-                {importNotice.invalid > 0 && importNotice.duplicates > 0 ? " " : ""}
-                {importNotice.duplicates > 0 ? `${importNotice.duplicates} duplicate row${importNotice.duplicates === 1 ? " was" : "s were"} skipped.` : ""}
-              </div>
-            )}
+      {importNotice && (() => {
+        const added = importNotice.added ?? importNotice.count;
+        const updated = importNotice.updated ?? 0;
+        const savedCount = added + updated;
+        const unchanged = importNotice.unchanged ?? 0;
+        const action =
+          updated > 0 && added > 0
+            ? `Imported ${added} new and updated ${updated}`
+            : updated > 0
+              ? `Updated ${updated}`
+              : `Imported ${added}`;
+        return (
+          <div
+            role="status"
+            className="flex items-start gap-3 text-xs"
+            style={{
+              color: t.sub, background: t.accentBg, border: `1px solid ${t.accent}45`,
+              borderLeft: `3px solid ${t.accent}`, borderRadius: 5, padding: "10px 12px", lineHeight: 1.55,
+            }}
+          >
+            <span aria-hidden="true" style={{ color: t.accent, fontWeight: 700 }}>✓</span>
+            <div className="min-w-0 flex-1">
+              <strong style={{ color: t.text }}>
+                {action} {importNotice.period} learner record{savedCount === 1 ? "" : "s"}
+              </strong>{" "}from {importNotice.fileName}. They are in Student Records now.
+              {(importNotice.invalid > 0 || importNotice.duplicates > 0 || unchanged > 0) && (
+                <div style={{ color: t.dim, marginTop: 2 }}>
+                  {importNotice.invalid > 0 ? `${importNotice.invalid} invalid row${importNotice.invalid === 1 ? " was" : "s were"} skipped.` : ""}
+                  {importNotice.invalid > 0 && importNotice.duplicates > 0 ? " " : ""}
+                  {importNotice.duplicates > 0 ? `${importNotice.duplicates} duplicate row${importNotice.duplicates === 1 ? " was" : "s were"} skipped.` : ""}
+                  {(importNotice.invalid > 0 || importNotice.duplicates > 0) && unchanged > 0 ? " " : ""}
+                  {unchanged > 0 ? `${unchanged} row${unchanged === 1 ? "" : "s"} already matched the workbook and ${unchanged === 1 ? "was" : "were"} left unchanged.` : ""}
+                </div>
+              )}
+            </div>
+            <button type="button" aria-label="Dismiss import summary" onClick={() => setImportNotice(null)}
+              className="cursor-pointer" style={{ color: t.dim, background: "transparent", border: "none" }}>✕</button>
           </div>
-          <button type="button" aria-label="Dismiss import summary" onClick={() => setImportNotice(null)}
-            className="cursor-pointer" style={{ color: t.dim, background: "transparent", border: "none" }}>✕</button>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Two columns on a wide screen: the learner + her measurements on the
           left, the classification and yes/no block on the right, instead of a
@@ -2488,7 +2508,7 @@ function SummaryTable({ students, school, activeSy }: { students:Student[]; scho
                 {p}
               </button>
             ))}
-            <ExportAllSchoolsSummaryButton period={period} selectedSchool={school.id} t={t} />
+            <ExportSchoolsSummaryButtons period={period} selectedSchool={school.id} t={t} />
             <button
               title="SBFP Form 2 — Summary of Beneficiaries & Start of Feeding"
               onClick={async () => {
@@ -2553,30 +2573,12 @@ function Analytics({ students, school }: { students:Student[]; school:School }) 
     );
   }, [students, cohort, spedSchool]);
 
-  /**
-   * Every learner read against the WHO tables. A record saved without a status
-   * is usually one weighed before her fifth birthday, outside the 5–19 tables;
-   * her own measurements are read at the tables' age band (a four-year-old as a
-   * five-year-old), so she lands in a status column instead of dropping out of
-   * the counts below.
-   */
-  const classified = useMemo(
-    () => filtered.map(s => {
-      if (s.bmiStatus && s.hfaStatus) return s;
-      const measured = classifyFromMeasurements(s);
-      return {
-        ...s,
-        bmiStatus: s.bmiStatus || measured.bmi,
-        hfaStatus: s.hfaStatus || measured.hfa,
-      };
-    }),
-    [filtered],
-  );
-
-  const uniqAll = uniqueStudents(classified);
+  // Only stored statuses are counted here. A blank status is shown as missing,
+  // never guessed from weight, height, age or the WHO tables.
+  const uniqAll = uniqueStudents(filtered);
   const periodData = PERIODS.map(p => {
     // Unique students, so the status slices always add up to the period total.
-    const pe = uniqueStudents(classified.filter(s=>s.period===p));
+    const pe = uniqueStudents(filtered.filter(s=>s.period===p));
     return {
       period: p,
       total: pe.length,
@@ -3124,9 +3126,11 @@ export default function App() {
           {view==="entry" && selectedSchool && <DataEntry students={allStudents} setStudents={saveStudents}
             onBulkImported={(rows) => {
               // The bulk endpoint already persisted the rows; this only updates
-              // the visible copy. Calling saveStudents here would write every
-              // row again, one request at a time.
-              setStudents((previous) => [...previous, ...rows]);
+              // the visible copy, including any records the import updated.
+              setStudents((previous) => {
+                const incoming = new Map(rows.map((row) => [row.id, row]));
+                return [...previous.filter((row) => !incoming.has(row.id)), ...rows];
+              });
               access.reload();
             }}
             school={selectedSchool} setView={setView} editingStudent={editingStudent} clearEditing={clearEditing}
