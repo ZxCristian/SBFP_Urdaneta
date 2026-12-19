@@ -1264,6 +1264,9 @@ function Dashboard({ students, school, activeSy }: { students:Student[]; school:
 }
 
 // ── Data Entry ────────────────────────────────────────────────────────────────
+/** One stable id for a new-learner draft, so a double-click updates one row. */
+const newStudentId = () => `s${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+
 function DataEntry({ students, setStudents, onBulkImported, school, setView, editingStudent, clearEditing, activeSy }: {
   students:Student[]; setStudents:(s:Student[])=>void; onBulkImported:(rows:Student[])=>void; school:School;
   setView:(v:View)=>void; editingStudent:Student|null; clearEditing:()=>void; activeSy:string;
@@ -1273,6 +1276,17 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
   const [form, setForm] = useState<Omit<Student,"id">>(() =>
     editingStudent ? { ...editingStudent } : EMPTY_STUDENT(school.id, "", activeSy)
   );
+  /**
+   * The record being edited stays fixed for the life of this form, even if a
+   * background refresh clears the parent's editing target. Without this, a
+   * filled edit form can turn into a new save and create a duplicate learner.
+   */
+  const [editingId, setEditingId] = useState<string | null>(editingStudent?.id ?? null);
+  const isEditing = Boolean(editingStudent || editingId);
+  /** Id for a new learner, kept until the save lands. */
+  const newIdRef = useRef<string>(newStudentId());
+  /** Blocks a rapid second click from submitting the same form twice. */
+  const savingRef = useRef(false);
   const [saved, setSaved] = useState(false);
   const [periodError, setPeriodError] = useState(false);
   /** Why the record cannot be saved (missing or impossible measurements). */
@@ -1307,6 +1321,7 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
     autoPrevious.current = false;
     setPreviousSy(null);
     if (editingStudent) {
+      setEditingId(editingStudent.id);
       const loaded = { ...editingStudent };
       // The age belongs to the birth date and the weighing date, not a stale copy.
       if (loaded.dateOfBirth && loaded.dateOfWeighing) {
@@ -1331,7 +1346,7 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
   // name (and date of birth, if given) is on the form. Debounced; returns only
   // the year; never overrides a choice the Division Office made itself.
   useEffect(() => {
-    if (editingStudent) return;
+    if (isEditing) return;
     const name = form.name.trim();
     if (name.length < 3) {
       if (autoPrevious.current) {
@@ -1375,7 +1390,7 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
       live = false;
       clearTimeout(timer);
     };
-  }, [form.name, form.dateOfBirth, editingStudent, school.id]);
+  }, [form.name, form.dateOfBirth, isEditing, school.id]);
   const inp: CSSProperties = { background:t.surface2, color:t.text, border:`1px solid ${t.border}`, fontFamily:"'Outfit',sans-serif" };
   const inpMono: CSSProperties = { ...inp, fontFamily:"'JetBrains Mono',monospace" };
   const cls = "w-full text-sm px-3 py-2 rounded-sm outline-none";
@@ -1459,6 +1474,7 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
   };
 
   const handleSave = () => {
+    if (savingRef.current) return;
     if (!period) {
       setPeriodError(true);
       periodRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
@@ -1481,25 +1497,50 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
       return;
     }
     setFormError("");
-    const id = editingStudent?.id ?? "s" + Date.now();
-    const payload = { ...form, period, id };
-    if (editingStudent) {
-      setStudents(students.map(s => s.id === editingStudent.id ? payload : s));
-    } else {
-      setStudents([...students, payload]);
-    }
+    savingRef.current = true;
+    setTimeout(() => { savingRef.current = false; }, 400);
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
-    if (editingStudent) { clearEditing(); setView("records"); }
-    else {
-      setPeriod(null);
-      setPeriodError(false);
-      resetManualStatus();
-      previousTouched.current = false;
-      autoPrevious.current = false;
-      setPreviousSy(null);
-      setForm(EMPTY_STUDENT(school.id, "", activeSy));
+
+    const existingId = editingId ?? editingStudent?.id ?? null;
+    if (existingId) {
+      // Update the same learner row in place: never mint a new id on an edit.
+      const original = students.find(s => s.id === existingId) ?? editingStudent;
+      const payload: Student = {
+        ...(original ?? EMPTY_STUDENT(school.id, period, activeSy)),
+        ...form,
+        period,
+        id: existingId,
+        schoolId: original?.schoolId ?? school.id,
+        sy: form.sy || original?.sy || activeSy,
+      };
+      const next = students.some(s => s.id === existingId)
+        ? students.map(s => s.id === existingId ? payload : s)
+        : [...students, payload];
+      setStudents(next);
+      clearEditing();
+      setView("records");
+      return;
     }
+
+    const id = newIdRef.current;
+    const payload: Student = {
+      ...EMPTY_STUDENT(school.id, period, activeSy),
+      ...form,
+      period,
+      id,
+      schoolId: school.id,
+      sy: form.sy || activeSy,
+    };
+    newIdRef.current = newStudentId();
+    setStudents([...students, payload]);
+    setPeriod(null);
+    setPeriodError(false);
+    resetManualStatus();
+    previousTouched.current = false;
+    autoPrevious.current = false;
+    setPreviousSy(null);
+    setForm(EMPTY_STUDENT(school.id, "", activeSy));
   };
 
   const handleCancel = () => { clearEditing(); setView("records"); };
@@ -1536,12 +1577,12 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
     <div className="flex flex-col gap-6 w-full max-w-7xl mx-auto">
       <div className="flex items-start justify-between flex-wrap gap-3">
         <div>
-          <h1 className="text-lg font-semibold" style={{ color:t.text }}>{editingStudent ? "Edit Student" : "Data Entry"}</h1>
+          <h1 className="text-lg font-semibold" style={{ color:t.text }}>{isEditing ? "Edit Student" : "Data Entry"}</h1>
           <p className="text-xs mt-0.5" style={{ color:t.dim }}>{school.name}</p>
         </div>
         <div className="flex flex-col items-end gap-1">
           <div className="flex items-center gap-2 flex-wrap justify-end">
-            {!editingStudent && (
+            {!isEditing && (
               <>
                 <button
                   type="button"
@@ -1776,12 +1817,12 @@ function DataEntry({ students, setStudents, onBulkImported, school, setView, edi
       <div className="flex gap-3 items-center flex-wrap">
         <button onClick={handleSave} className="px-6 py-2.5 text-sm font-semibold rounded-sm cursor-pointer transition-colors"
           style={{ background:t.accent, color:t.accentText }}>
-          {saved ? "✓ Saved" : editingStudent ? "Update Student" : "Save Student"}
+          {saved ? "✓ Saved" : isEditing ? "Update Student" : "Save Student"}
         </button>
-        {editingStudent
+        {isEditing
           ? <button onClick={handleCancel} className="px-4 py-2.5 text-sm cursor-pointer rounded-sm border transition-colors" style={{ borderColor:t.border, color:t.dim, background:t.surface }}>Cancel</button>
           : <button onClick={() => { setPeriod(null); setPeriodError(false); resetManualStatus(); previousTouched.current = false; autoPrevious.current = false; setPreviousSy(null); setForm(EMPTY_STUDENT(school.id, "", activeSy)); }} className="px-4 py-2.5 text-sm cursor-pointer rounded-sm border" style={{ borderColor:t.border, color:t.dim }}>Clear</button>}
-        <button onClick={() => setView("records")} className="text-xs ml-auto cursor-pointer" style={{ color:t.dim }}>View all records →</button>
+        <button onClick={handleCancel} className="text-xs ml-auto cursor-pointer" style={{ color:t.dim }}>View all records →</button>
       </div>
       {formError && (
         <p role="alert" className="text-xs" style={{ color:t.danger, lineHeight:1.55 }}>{formError}</p>
@@ -1952,9 +1993,9 @@ function StatusTh({ label, value, options, onChange, style, color, activeColor }
 }
 
 // ── Student Records ────────────────────────────────────────────────────────────
-function StudentRecords({ students, setStudents, school, setView, onEdit, activeSy }: {
+function StudentRecords({ students, setStudents, school, setView, onEdit, onAddStudent, activeSy }: {
   students:Student[]; setStudents:(s:Student[])=>void; school:School;
-  setView:(v:View)=>void; onEdit:(s:Student)=>void; activeSy:string;
+  setView:(v:View)=>void; onEdit:(s:Student)=>void; onAddStudent:()=>void; activeSy:string;
 }) {
   const t = useT();
   const [period, setPeriod] = useState<Period|"All">("All");
@@ -2082,7 +2123,7 @@ function StudentRecords({ students, setStudents, school, setView, onEdit, active
             >
               {exporting ? "Exporting…" : "↓ Export Excel"}
             </button>
-            <button onClick={() => setView("entry")} className="px-4 py-2 text-sm font-semibold rounded-sm cursor-pointer" style={{ background: t.accent, color: t.accentText }}>+ Add Student</button>
+            <button onClick={onAddStudent} className="px-4 py-2 text-sm font-semibold rounded-sm cursor-pointer" style={{ background: t.accent, color: t.accentText }}>+ Add Student</button>
           </div>
           {isSpedSchool(school) && (
             <div className="flex flex-wrap items-center justify-end gap-2" role="group" aria-label="Learner cohort">
@@ -2783,30 +2824,47 @@ export default function App() {
   const isAdmin = teacherData.account?.role === "admin";
   /** Set while the selected school's records are being read from the server. */
   const [recordsLoading, setRecordsLoading] = useState(false);
+  /** The school whose rows are loaded, and the workspace version last applied. */
+  const recordsSchoolRef = useRef<string | null>(null);
+  const recordsVersionRef = useRef<string | null>(null);
 
   // The Division Office workspace carries totals only. Load one school's rows
   // when it is opened, so 20,000 learners never reach this browser at once.
+  // Same-school refreshes stay silent: they keep the current rows and edit form
+  // in place, and wait until an edit is finished before catching up.
   useEffect(() => {
     if (!isAdmin) return;
     if (!selectedSchool) {
+      recordsSchoolRef.current = null;
+      recordsVersionRef.current = null;
       setStudents([]);
+      setEditingStudent(null);
       setRecordsLoading(false);
       return;
     }
+    const schoolId = selectedSchool.id;
+    const version = teacherData.version;
+    const schoolChanged = recordsSchoolRef.current !== schoolId;
+    if (!schoolChanged && recordsVersionRef.current === version) return;
+    if (!schoolChanged && editingStudent) return;
     let live = true;
-    setStudents([]);
-    setEditingStudent(null);
-    setRecordsLoading(true);
-    void fetchSchoolRecords({ data: { schoolId: selectedSchool.id } })
+    if (schoolChanged) {
+      recordsSchoolRef.current = schoolId;
+      recordsVersionRef.current = null;
+      setStudents([]);
+      setEditingStudent(null);
+      setRecordsLoading(true);
+    }
+    void fetchSchoolRecords({ data: { schoolId } })
       .then((result) => {
         if (!live) return;
+        recordsVersionRef.current = version;
         setStudents(result.records);
-        setEditingStudent(null);
         setSchoolError("");
       })
       .catch((err: unknown) => {
         if (!live) return;
-        setStudents([]);
+        if (schoolChanged) setStudents([]);
         setSchoolError(err instanceof Error ? err.message : "This school's records could not be loaded.");
       })
       .finally(() => {
@@ -2815,7 +2873,7 @@ export default function App() {
     return () => {
       live = false;
     };
-  }, [isAdmin, selectedSchool, teacherData.version]);
+  }, [isAdmin, selectedSchool, teacherData.version, editingStudent]);
 
   // Starting a new school year swaps the workspace underneath these screens.
   // The console keeps a small local list for rows it is still editing; clear it
@@ -3076,7 +3134,7 @@ export default function App() {
           <div aria-hidden="true" onClick={() => setNavOpen(false)}
             className="fixed inset-0 z-30 md:hidden" style={{ background:"rgba(0,0,0,0.5)" }} />
         )}
-        <Sidebar view={view} setView={setView} selectedSchool={selectedSchool} setSelectedSchool={setSelectedSchool}
+        <Sidebar view={view} setView={(next) => { if (next !== "entry") setEditingStudent(null); setView(next); }} selectedSchool={selectedSchool} setSelectedSchool={setSelectedSchool}
           themeMode={themeMode} toggleTheme={() => setThemeMode(m=>m==="dark"?"light":"dark")} schools={schools}
           registeredSchools={Object.keys(teacherData.profiles).length}
           activeSy={teacherData.activeSy}
@@ -3122,7 +3180,9 @@ export default function App() {
           {view==="dashboard" && selectedSchool && <Dashboard students={schoolStudents} school={selectedSchool} activeSy={teacherData.activeSy} />}
           {view==="records" && selectedSchool && <StudentRecords students={schoolStudents}
             setStudents={ss => saveStudents([...allStudents.filter(s=>s.schoolId!==selectedSchool.id),...ss])}
-            school={selectedSchool} setView={setView} onEdit={handleEdit} activeSy={teacherData.activeSy} />}
+            school={selectedSchool} setView={setView} onEdit={handleEdit}
+            onAddStudent={() => { setEditingStudent(null); setView("entry"); }}
+            activeSy={teacherData.activeSy} />}
           {view==="entry" && selectedSchool && <DataEntry students={allStudents} setStudents={saveStudents}
             onBulkImported={(rows) => {
               // The bulk endpoint already persisted the rows; this only updates
